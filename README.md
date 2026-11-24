@@ -29,6 +29,9 @@ All in [`patch/`](patch), copied over the official image:
 | `app/controllers/local_embed_submit_controller.rb` | Form steps from the embed: the built-in submit logic without the CSRF token; the final step answers with the submitter JSON, which the form needs to fire `completed` / `onComplete` |
 | `config/initializers/zz_local_embed.rb` | CORS (incl. preflight) for the paths the form calls, drops the `/embed` prefix the form puts in front of the regular endpoints, routes cross-origin submits to the controller above |
 | `lib/local_bootstrap.rb`, `config/initializers/zz_local_bootstrap.rb` | Optional setup from env on start: admin, API keys, app URL, webhook, templates copied from another DocuSeal (see below) |
+| `lib/local_text_tags.rb` | Copied dynamic-document templates: field positions from the text tags (`{{name;role=...;width=...;height=...}}`) left in their PDF, tags covered |
+| `lib/local_variable_documents.rb`, `config/initializers/zz_local_variable_documents.rb` | Submissions with variables: the submission's own documents, with `[[variable]]` placeholders replaced by the values |
+| `lib/local_pdf_text.rb` | Shared: text with positions (PDFium) and drawing over it (HexaPDF) |
 
 The built-in signing page keeps its own controller and CSRF check. Nothing else is changed.
 
@@ -79,9 +82,12 @@ On each start (in the background, after migrations) the instance configures itse
 | `LOCAL_IMPORT_TEMPLATES_FOLDERS` | comma-separated folder per key, in the order of `LOCAL_API_KEYS` (e.g. `dev,IWT / development`); a blank one copies all templates of that key |
 
 The open-source API cannot create templates from files, so copying them this way is the only
-scripted option; without it, create the templates in the UI. Dynamic documents (variables rendered
-into the document text, a Pro feature) are copied as regular PDFs: signing works, the variables are
-not rendered.
+scripted option; without it, create the templates in the UI.
+
+Dynamic documents (a Pro feature: a document laid out from source with variables and text tags) are
+copied as the PDF the API returns. Its text tags give the field positions, and per submission the
+`[[variable]]` placeholders are replaced with the values at their place, in the bundled Go Noto font,
+shrunk to fit the line. Unlike the Pro renderer the text is not reflowed.
 
 Without `LOCAL_ADMIN_EMAIL`: open http://localhost:3020, create the admin (app URL
 `http://localhost:3020`), take the API key in **Settings → API**, set the webhook in

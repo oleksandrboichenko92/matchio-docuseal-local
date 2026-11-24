@@ -125,26 +125,38 @@ module LocalBootstrap
       variables_schema: data['variables_schema']
     )
 
+    # Dynamic documents are a Pro feature whose source the API does not expose: the downloaded PDF becomes
+    # a regular document, its text tags give the field positions (LocalTextTags) and its `[[variable]]`
+    # placeholders are filled per submission (LocalVariableDocuments).
+    dynamic_uuids = Array(data['schema']).select { |item| item['dynamic'] }.pluck('attachment_uuid')
+    fields = data['fields']
+
     Array(data['documents']).each do |document|
-      attachment = Templates::CreateAttachments.handle_pdf_or_image(template, download(document))
+      response = fetch(URI(document['url']))
+      body = response.body
+      type = response['content-type'].to_s.split(';').first.presence ||
+             Marcel::MimeType.for(name: document['filename'])
+
+      if dynamic_uuids.include?(document['uuid']) && type == Templates::CreateAttachments::PDF_CONTENT_TYPE
+        body, fields = LocalTextTags.call(body, fields:, submitters: data['submitters'],
+                                                attachment_uuid: document['uuid'])
+      end
+
+      attachment = Templates::CreateAttachments.handle_pdf_or_image(template,
+                                                                    uploaded_file(body, document['filename'], type))
       attachment.update!(uuid: document['uuid'])
     end
 
-    # Dynamic documents (variables rendered into the text) are a Pro feature whose source the API does
-    # not expose: the downloaded PDF becomes a regular document, so variables are not rendered in it.
-    template.update!(schema: Array(data['schema']).map { |item| item.except('dynamic') })
+    template.update!(fields:, schema: Array(data['schema']).map { |item| item.except('dynamic') })
   end
 
-  def download(document)
-    response = fetch(URI(document['url']))
-    tempfile = Tempfile.new(['template-document', File.extname(document['filename'].to_s)], binmode: true)
+  def uploaded_file(body, filename, type)
+    tempfile = Tempfile.new(['template-document', File.extname(filename.to_s)], binmode: true)
 
-    tempfile.write(response.body)
+    tempfile.write(body)
     tempfile.rewind
 
-    type = response['content-type'].to_s.split(';').first.presence || Marcel::MimeType.for(name: document['filename'])
-
-    ActionDispatch::Http::UploadedFile.new(tempfile:, filename: document['filename'], type:)
+    ActionDispatch::Http::UploadedFile.new(tempfile:, filename:, type:)
   end
 
   def get_json(uri, key)
