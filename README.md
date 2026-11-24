@@ -76,10 +76,12 @@ On each start (in the background, after migrations) the instance configures itse
 | `LOCAL_WEBHOOK_URL` | webhook for all events, e.g. `http://app:3000/api/webhooks` (compose service name) |
 | `LOCAL_WEBHOOK_HEADERS` | headers sent with it, `Name: value`, several separated by `;` |
 | `LOCAL_IMPORT_TEMPLATES_FROM` | API of another DocuSeal, e.g. `https://api.docuseal.com`: its templates are copied with each of `LOCAL_API_KEYS`, keeping the template ids and the uuids of documents, fields and submitters; ones already present are skipped |
-| `LOCAL_IMPORT_TEMPLATES_FOLDER` | copy only this folder |
+| `LOCAL_IMPORT_TEMPLATES_FOLDERS` | comma-separated folder per key, in the order of `LOCAL_API_KEYS` (e.g. `dev,IWT / development`); a blank one copies all templates of that key |
 
 The open-source API cannot create templates from files, so copying them this way is the only
-scripted option; without it, create the templates in the UI.
+scripted option; without it, create the templates in the UI. Dynamic documents (variables rendered
+into the document text, a Pro feature) are copied as regular PDFs: signing works, the variables are
+not rendered.
 
 Without `LOCAL_ADMIN_EMAIL`: open http://localhost:3020, create the admin (app URL
 `http://localhost:3020`), take the API key in **Settings → API**, set the webhook in

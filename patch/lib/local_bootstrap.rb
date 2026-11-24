@@ -11,7 +11,8 @@
 #   LOCAL_IMPORT_TEMPLATES_FROM              API of another DocuSeal (e.g. https://api.docuseal.com):
 #                                            its templates are copied with LOCAL_API_KEYS, keeping ids
 #                                            and the uuids of documents, fields and submitters
-#   LOCAL_IMPORT_TEMPLATES_FOLDER            copy only this folder
+#   LOCAL_IMPORT_TEMPLATES_FOLDERS           comma-separated folder per key, in the order of
+#                                            LOCAL_API_KEYS; a blank one copies all templates
 module LocalBootstrap
   MAX_REDIRECTS = 5
   PAGE_SIZE = 100
@@ -24,7 +25,7 @@ module LocalBootstrap
     user = User.order(:id).first || create_admin!
     account = user.account
 
-    api_keys.each { |key| user.access_tokens.find_or_create_by!(sha256: Digest::SHA256.hexdigest(key)) { |t| t.token = key } }
+    api_keys.compact_blank.uniq.each { |key| user.access_tokens.find_or_create_by!(sha256: Digest::SHA256.hexdigest(key)) { |t| t.token = key } }
     update_app_url!(account)
     upsert_webhook!(account)
     Docuseal.refresh_default_url_options!
@@ -34,7 +35,7 @@ module LocalBootstrap
   end
 
   def api_keys
-    ENV['LOCAL_API_KEYS'].to_s.split(',').map(&:strip).compact_blank.uniq
+    ENV['LOCAL_API_KEYS'].to_s.split(',').map(&:strip)
   end
 
   def create_admin!
@@ -76,8 +77,12 @@ module LocalBootstrap
   def import_templates(user)
     source = ENV['LOCAL_IMPORT_TEMPLATES_FROM'].chomp('/')
 
-    api_keys.each do |key|
-      each_source_template_id(source, key) do |id|
+    folders = ENV['LOCAL_IMPORT_TEMPLATES_FOLDERS'].to_s.split(',').map(&:strip)
+
+    api_keys.each_with_index do |key, index|
+      next if key.blank?
+
+      each_source_template_id(source, key, folders[index].presence) do |id|
         next if Template.exists?(id:)
 
         data = get_json(URI("#{source}/templates/#{id}"), key)
@@ -92,11 +97,11 @@ module LocalBootstrap
     end
   end
 
-  def each_source_template_id(source, key)
+  def each_source_template_id(source, key, folder)
     after = nil
 
     loop do
-      query = { limit: PAGE_SIZE, folder: ENV['LOCAL_IMPORT_TEMPLATES_FOLDER'].presence, after: }.compact
+      query = { limit: PAGE_SIZE, folder:, after: }.compact
       page = get_json(URI("#{source}/templates?#{query.to_query}"), key)
 
       page['data'].each { |template| yield template['id'] }
@@ -125,7 +130,9 @@ module LocalBootstrap
       attachment.update!(uuid: document['uuid'])
     end
 
-    template.update!(schema: data['schema'])
+    # Dynamic documents (variables rendered into the text) are a Pro feature whose source the API does
+    # not expose: the downloaded PDF becomes a regular document, so variables are not rendered in it.
+    template.update!(schema: Array(data['schema']).map { |item| item.except('dynamic') })
   end
 
   def download(document)
