@@ -28,6 +28,7 @@ All in [`patch/`](patch), copied over the official image:
 | `app/controllers/local_embed_forms_controller.rb` | `POST /embed/forms` (form data, built with the same models and helpers as the built-in `/s/:slug` page), `POST /embed/submit_form_decline`, `POST /embed/send_submission_email` (no-op) |
 | `app/controllers/local_embed_submit_controller.rb` | Form steps from the embed: the built-in submit logic without the CSRF token; the final step answers with the submitter JSON, which the form needs to fire `completed` / `onComplete` |
 | `config/initializers/zz_local_embed.rb` | CORS (incl. preflight) for the paths the form calls, drops the `/embed` prefix the form puts in front of the regular endpoints, routes cross-origin submits to the controller above |
+| `lib/local_bootstrap.rb`, `config/initializers/zz_local_bootstrap.rb` | Optional setup from env on start: admin, API keys, app URL, webhook, templates copied from another DocuSeal (see below) |
 
 The built-in signing page keeps its own controller and CSRF check. Nothing else is changed.
 
@@ -50,6 +51,7 @@ services:
       # optional: emails through a local SMTP catcher (e.g. mailhog)
       - SMTP_ADDRESS=mailhog
       - SMTP_PORT=1025
+      - SMTP_ENABLE_STARTTLS=false
     extra_hosts:
       - host.docker.internal:host-gateway
     volumes:
@@ -61,16 +63,27 @@ volumes:
 
 Idle footprint is about 200 MB RAM; it starts in 20–30 s.
 
-## First start
+## Setup from env
 
-1. Open http://localhost:3020 and create the admin account. Use `http://localhost:3020` as the app
-   URL: it is used in `embed_src`, signed document and audit log links, so the browser must reach it.
-2. **Settings → API**: copy the API key (`X-Auth-Token`) for your backend.
-3. **Settings → Webhooks**: point the webhook to your local backend (from the container, the host is
-   `http://host.docker.internal:<port>/...`, or the compose service name), select the events, and add
-   any header your backend checks.
-4. **Templates**: upload the documents and add the fields and signer roles your backend expects. The
-   open-source API cannot create templates from files, so this is done in the UI.
+On each start (in the background, after migrations) the instance configures itself when
+`LOCAL_ADMIN_EMAIL` is set. Every step is idempotent.
+
+| Variable | What it does |
+| --- | --- |
+| `LOCAL_ADMIN_EMAIL`, `LOCAL_ADMIN_PASSWORD` | admin created on the first start, like `/setup` |
+| `LOCAL_APP_URL` | app URL used in `embed_src`, signed document and audit log links; the browser must reach it, e.g. `http://localhost:3020` |
+| `LOCAL_API_KEYS` | comma-separated keys accepted as the admin's API keys (`X-Auth-Token`), e.g. the keys your backend already has |
+| `LOCAL_WEBHOOK_URL` | webhook for all events, e.g. `http://app:3000/api/webhooks` (compose service name) |
+| `LOCAL_WEBHOOK_HEADERS` | headers sent with it, `Name: value`, several separated by `;` |
+| `LOCAL_IMPORT_TEMPLATES_FROM` | API of another DocuSeal, e.g. `https://api.docuseal.com`: its templates are copied with each of `LOCAL_API_KEYS`, keeping the template ids and the uuids of documents, fields and submitters; ones already present are skipped |
+| `LOCAL_IMPORT_TEMPLATES_FOLDER` | copy only this folder |
+
+The open-source API cannot create templates from files, so copying them this way is the only
+scripted option; without it, create the templates in the UI.
+
+Without `LOCAL_ADMIN_EMAIL`: open http://localhost:3020, create the admin (app URL
+`http://localhost:3020`), take the API key in **Settings → API**, set the webhook in
+**Settings → Webhooks** and add the templates in the UI.
 
 ## Notes
 
