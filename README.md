@@ -69,17 +69,74 @@ Idle footprint is about 200 MB RAM; it starts in 20–30 s.
 ## Setup from env
 
 On each start (in the background, after migrations) the instance configures itself when
-`LOCAL_ADMIN_EMAIL` is set. Every step is idempotent.
+`LOCAL_ACCOUNT_1_ADMIN_EMAIL` (or, for a single account, `LOCAL_ADMIN_EMAIL`) is set. Every step is
+idempotent.
+
+### Accounts
+
+Like the cloud, where each tenant of your backend has its own DocuSeal account, the instance can hold
+several accounts: each with its own admin, API key, templates and webhook. A key only sees its own
+account's templates and submissions, and each account's events go to its own webhook. Accounts are
+numbered from 1, up to the first number without `LOCAL_ACCOUNT_<N>_ADMIN_EMAIL`.
+
+| Variable | What it does |
+| --- | --- |
+| `LOCAL_ACCOUNT_<N>_ADMIN_EMAIL` | admin of account N, created on the first start, like `/setup`; the account is found by it on later starts |
+| `LOCAL_ACCOUNT_<N>_ADMIN_PASSWORD` | its password; default `LOCAL_ADMIN_PASSWORD` |
+| `LOCAL_ACCOUNT_<N>_NAME` | account name; default `Local N` |
+| `LOCAL_ACCOUNT_<N>_API_KEY` | key accepted as the admin's API key (`X-Auth-Token`), e.g. the key your backend already has for that tenant; a key an earlier start gave to another account moves to this one |
+| `LOCAL_ACCOUNT_<N>_TEMPLATE_FOLDER` | folder whose templates are copied with that key (see `LOCAL_IMPORT_TEMPLATES_FROM`); blank copies all templates of the key |
+| `LOCAL_ACCOUNT_<N>_WEBHOOK_URL` | webhook of the account for all events, e.g. `http://app:3000/api/webhooks` (compose service name) |
+| `LOCAL_ACCOUNT_<N>_WEBHOOK_HEADERS` | headers sent with it, `Name: value`, several separated by `;` |
+
+Shared by all accounts:
+
+| Variable | What it does |
+| --- | --- |
+| `LOCAL_APP_URL` | app URL used in `embed_src`, signed document and audit log links; the browser must reach it, e.g. `http://localhost:3020` |
+| `LOCAL_ADMIN_PASSWORD` | admin password of the accounts without their own |
+| `LOCAL_IMPORT_TEMPLATES_FROM` | API of another DocuSeal, e.g. `https://api.docuseal.com`: each account's templates are copied there with its key, keeping the template ids and the uuids of documents, fields and submitters; ones already present are skipped |
+| `LOCAL_BOOTSTRAP_DONE_FILE` | file written when the setup has finished, default `/tmp/local-bootstrap-done`; removed at the start of the setup, so a healthcheck can wait for the accounts and templates (`test -f /tmp/local-bootstrap-done`) |
+
+```yaml
+    environment:
+      - LOCAL_APP_URL=http://localhost:3020
+      - LOCAL_ADMIN_PASSWORD=local-docuseal
+      - LOCAL_IMPORT_TEMPLATES_FROM=https://api.docuseal.com
+      - LOCAL_ACCOUNT_1_NAME=Tenant A
+      - LOCAL_ACCOUNT_1_ADMIN_EMAIL=admin@docuseal.local
+      - LOCAL_ACCOUNT_1_API_KEY=${TENANT_A_DOCUSEAL_API_KEY}
+      - LOCAL_ACCOUNT_1_TEMPLATE_FOLDER=dev
+      - LOCAL_ACCOUNT_1_WEBHOOK_URL=http://app:3000/api/webhooks
+      - LOCAL_ACCOUNT_1_WEBHOOK_HEADERS=X-API-KEY:tenant-a:${TENANT_A_WEBHOOK_SECRET}
+      - LOCAL_ACCOUNT_2_NAME=Tenant B
+      - LOCAL_ACCOUNT_2_ADMIN_EMAIL=admin-b@docuseal.local
+      - LOCAL_ACCOUNT_2_API_KEY=${TENANT_B_DOCUSEAL_API_KEY}
+      - LOCAL_ACCOUNT_2_TEMPLATE_FOLDER=Tenant B / development
+      - LOCAL_ACCOUNT_2_WEBHOOK_URL=http://app:3000/api/webhooks
+      - LOCAL_ACCOUNT_2_WEBHOOK_HEADERS=X-API-KEY:tenant-b:${TENANT_B_WEBHOOK_SECRET}
+```
+
+Template ids are global, as in the cloud: a template already copied into one account is not copied
+again into another. A `/data` set up before the accounts were split keeps every template in the first
+account (the log warns about each one); start from an empty `/data` to copy them into their own
+accounts.
+
+### Single account
+
+Without `LOCAL_ACCOUNT_1_ADMIN_EMAIL` these variables set up one account, as before:
 
 | Variable | What it does |
 | --- | --- |
 | `LOCAL_ADMIN_EMAIL`, `LOCAL_ADMIN_PASSWORD` | admin created on the first start, like `/setup` |
-| `LOCAL_APP_URL` | app URL used in `embed_src`, signed document and audit log links; the browser must reach it, e.g. `http://localhost:3020` |
-| `LOCAL_API_KEYS` | comma-separated keys accepted as the admin's API keys (`X-Auth-Token`), e.g. the keys your backend already has |
-| `LOCAL_WEBHOOK_URL` | webhook for all events, e.g. `http://app:3000/api/webhooks` (compose service name) |
+| `LOCAL_API_KEYS` | comma-separated keys accepted as the admin's API keys (`X-Auth-Token`) |
+| `LOCAL_WEBHOOK_URL` | webhook for all events |
 | `LOCAL_WEBHOOK_HEADERS` | headers sent with it, `Name: value`, several separated by `;` |
-| `LOCAL_IMPORT_TEMPLATES_FROM` | API of another DocuSeal, e.g. `https://api.docuseal.com`: its templates are copied with each of `LOCAL_API_KEYS`, keeping the template ids and the uuids of documents, fields and submitters; ones already present are skipped |
 | `LOCAL_IMPORT_TEMPLATES_FOLDERS` | comma-separated folder per key, in the order of `LOCAL_API_KEYS` (e.g. `dev,IWT / development`); a blank one copies all templates of that key |
+
+`LOCAL_APP_URL`, `LOCAL_IMPORT_TEMPLATES_FROM` and `LOCAL_BOOTSTRAP_DONE_FILE` work as above.
+
+### Templates
 
 The open-source API cannot create templates from files, so copying them this way is the only
 scripted option; without it, create the templates in the UI.
@@ -89,7 +146,7 @@ copied as the PDF the API returns. Its text tags give the field positions, and p
 `[[variable]]` placeholders are replaced with the values at their place, in the bundled Go Noto font,
 shrunk to fit the line. Unlike the Pro renderer the text is not reflowed.
 
-Without `LOCAL_ADMIN_EMAIL`: open http://localhost:3020, create the admin (app URL
+Without either admin email: open http://localhost:3020, create the admin (app URL
 `http://localhost:3020`), take the API key in **Settings → API**, set the webhook in
 **Settings → Webhooks** and add the templates in the UI.
 

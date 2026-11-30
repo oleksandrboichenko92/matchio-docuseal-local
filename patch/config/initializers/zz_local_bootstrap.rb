@@ -3,7 +3,7 @@
 # LocalBootstrap on server start (after migrate.rb), in the background so template downloads
 # do not delay the start. Not in rails runner / console.
 Rails.application.config.after_initialize do
-  next unless defined?(Puma::Server) && ENV['LOCAL_ADMIN_EMAIL'].present?
+  next unless defined?(Puma::Server) && LocalBootstrap.enabled?
 
   Thread.new do
     Rails.application.executor.wrap { LocalBootstrap.call }
